@@ -1,4 +1,5 @@
-import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type KeyId } from "@mariozechner/pi-tui";
+import { truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
+import { LineInput, readInput } from "./input.ts";
 import type { CommandContext, DetailField, SelectItem } from "../types.ts";
 import { panelHeight } from "./panel.ts";
 
@@ -12,7 +13,7 @@ export type WorkbenchState = {
 	bodyFocus?: "list" | "details";
 };
 export const workbenchState = (value?: string): WorkbenchState => ({ query: "", value, focus: "list", detail: 0, scroll: 0, action: 0 });
-export type WorkbenchAction = { id: string; label: string; key?: KeyId; hint?: string; disabled?: boolean };
+export type WorkbenchAction = { id: string; label: string; key?: string; hint?: string; disabled?: boolean };
 export type WorkbenchResult = { action: string; value?: string };
 type Options = {
 	title: string;
@@ -35,10 +36,10 @@ type Options = {
 	enterHint?: () => string;
 	empty?: string;
 };
-type Editing = { row: SelectItem; field: DetailField; input?: Input; choice: number; replace: boolean; error?: string };
+type Editing = { row: SelectItem; field: DetailField; input?: LineInput; choice: number; replace: boolean; error?: string };
 
 export const uiText = (text: string): string => String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
-const fit = (text: string, width: number) => truncateToWidth(text, Math.max(1, width));
+const fit = (text: string, width: number) => truncate(text, Math.max(1, width));
 const pad = (text: string, width: number) => {
 	const clipped = fit(text, width);
 	return clipped + " ".repeat(Math.max(0, width - visibleWidth(clipped)));
@@ -55,7 +56,7 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 	const listRowHeight = options.compact && options.items.some((row) => row.description || row.suffix) ? 2 : 1;
 	const searchable = (row: SelectItem) => `${row.label} ${row.value} ${row.suffix ?? ""} ${row.description ?? ""} ${row.searchText ?? ""} ${row.tag ?? ""}`.toLowerCase();
 	const search = new Map(options.items.map((row) => [row.value, searchable(row)]));
-	return ctx.ui.custom<WorkbenchResult | null>((tui, theme, _kb, done) => {
+	return ctx.ui.custom<WorkbenchResult | null>((ui, theme, _kb, done) => {
 		let pageSize = 8, detailPage = 8;
 		let renderedFields: Array<{ field: DetailField; line: number }> = [];
 		let ensureFieldVisible = true;
@@ -70,7 +71,7 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 			const rows = visible();
 			return rows.find((row) => row.value === state.value) ?? rows[0];
 		};
-		const refresh = () => tui.requestRender();
+		const refresh = () => ui.requestRender();
 		const emit = (action: string) => done({ action, value: current()?.value });
 		const runAction = (action: WorkbenchAction | undefined) => { if (action && !action.disabled) emit(action.id); };
 		const fields = () => current()?.details?.flatMap((section) => section.fields ?? []) ?? [];
@@ -102,10 +103,7 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 			if (!editor || !options.onEdit) return;
 			editing = { row, field, choice: editor.kind === "choice" ? Math.max(0, editor.choices.findIndex((choice) => choice.value === editor.value)) : 0, replace: true };
 			if (editor.kind === "text") {
-				editing.input = new Input({ prompt: "", placeholder: editor.placeholder, placeholderStyle: (text) => theme.fg("muted", text) });
-				editing.input.setValue(editor.value);
-				editing.input.handleInput("\x1b[F");
-				editing.input.focused = true;
+				editing.input = new LineInput(editor.value, editor.placeholder, (value) => theme.fg("muted", value));
 			}
 			ensureFieldVisible = true; refresh();
 		};
@@ -114,7 +112,7 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 			if (!editing) { after?.(); return; }
 			const draft = editing;
 			const editor = draft.field.editor!;
-			const value = editor.kind === "text" ? draft.input!.getValue() : editor.choices[draft.choice].value;
+			const value = editor.kind === "text" ? draft.input!.value : editor.choices[draft.choice].value;
 			const finish = (error?: string) => {
 				pending = false;
 				if (error) { draft.error = error; refresh(); return; }
@@ -140,7 +138,6 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 		}
 
 		return {
-			capturesViewportInput: true,
 			render(width: number) {
 				const w = Math.max(1, width - 2);
 				const muted = (text: string) => theme.fg("muted", text);
@@ -162,9 +159,9 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 				}
 				if (actionLine) actionLines.push(actionLine);
 				const warning = options.warning?.();
-				const warningLines = warning ? wrapTextWithAnsi(theme.fg("warning", theme.bold(uiText(warning))), w) : [];
+				const warningLines = warning ? wrap(theme.fg("warning", theme.bold(uiText(warning))), w) : [];
 				const chrome = 4 + actionLines.length + (options.subtitle ? 1 : 0) + warningLines.length;
-				const terminalRows = tui.terminal?.rows ?? process.stdout.rows ?? 30;
+				const terminalRows = ui.size().rows;
 				const height = panelHeight(terminalRows);
 				const bodyHeight = Math.max(1, height - chrome);
 				const split = !options.form && !options.compact && w >= 96;
@@ -200,12 +197,12 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 				const detailLines: string[] = [];
 				renderedFields = [];
 				const detailsActive = state.focus === "details";
-				const wrap = (text: string) => detailLines.push(...wrapTextWithAnsi(text, Math.max(1, rightWidth)));
-				if (!options.form) wrap(accent(theme.bold(active ? uiText(active.label) : "")));
+				const addDetail = (text: string) => detailLines.push(...wrap(text, Math.max(1, rightWidth)));
+				if (!options.form) addDetail(accent(theme.bold(active ? uiText(active.label) : "")));
 				if (active) {
 					const sections = active.details ?? [{ title: "", lines: [active.description ?? active.suffix ?? ""] }];
 					for (const section of sections) {
-						if (section.title) wrap(muted(uiText(section.title)));
+						if (section.title) addDetail(muted(uiText(section.title)));
 						for (const field of section.fields ?? []) {
 							const fieldIndex = renderedFields.length;
 							renderedFields.push({ field, line: detailLines.length });
@@ -214,18 +211,18 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 							const prefix = `${selected ? "›" : " "} ${label} `;
 							if (editing?.field === field) {
 								const editor = field.editor!;
-								const value = editor.kind === "text" ? `[${editing.input!.render(Math.max(1, rightWidth - visibleWidth(prefix) - 2))[0]}]` : `‹ ${uiText(editor.choices[editing.choice].label)} ›`;
-								wrap(accent(prefix) + value);
-								if (editing.error) wrap(theme.fg("warning", `  ${uiText(editing.error)}`));
+								const value = editor.kind === "text" ? `[${editing.input!.render(Math.max(1, rightWidth - visibleWidth(prefix) - 2))}]` : `‹ ${uiText(editor.choices[editing.choice].label)} ›`;
+								addDetail(accent(prefix) + value);
+								if (editing.error) addDetail(theme.fg("warning", `  ${uiText(editing.error)}`));
 							} else {
 								const text = prefix + uiText(field.value);
 								const source = field.source ? ` · ${uiText(field.source)}` : "";
 								const inlineSource = visibleWidth(text) + visibleWidth(source) <= rightWidth;
-								wrap((selected ? accent(text) : text) + (inlineSource ? muted(source) : ""));
-								if (source && !inlineSource) wrap(muted(`  ${uiText(field.source!)}`));
+								addDetail((selected ? accent(text) : text) + (inlineSource ? muted(source) : ""));
+								if (source && !inlineSource) addDetail(muted(`  ${uiText(field.source!)}`));
 							}
 						}
-						for (const line of section.lines ?? []) wrap(muted(uiText(line)));
+						for (const line of section.lines ?? []) addDetail(muted(uiText(line)));
 					}
 				}
 				detailPage = bodyHeight;
@@ -256,46 +253,45 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 				add(border);
 				return lines;
 			},
-			invalidate() {},
 			handleInput(data: string) {
 				if (pending) return;
+				const { key, text } = readInput(data);
 				if (editing) {
-					if (matchesKey(data, Key.escape) || matchesKey(data, Key.ctrl("c"))) { editing = undefined; refresh(); return; }
-					if (matchesKey(data, Key.enter)) { void commitEdit(); return; }
-					if (matchesKey(data, Key.ctrl("s"))) { commitEdit(() => runAction(getActions().find((action) => action.key && matchesKey(data, action.key)))); return; }
-					if (matchesKey(data, Key.tab) || matchesKey(data, Key.shift("tab"))) {
-						const backwards = matchesKey(data, Key.shift("tab"));
+					if (key === "escape" || key === "ctrl+c") { editing = undefined; refresh(); return; }
+					if (key === "enter") { void commitEdit(); return; }
+					if (key === "ctrl+s") { commitEdit(() => runAction(getActions().find((action) => action.key && key === action.key))); return; }
+					if (key === "tab" || key === "shift+tab") {
+						const backwards = key === "shift+tab";
 						commitEdit(() => { state.detail = Math.max(0, Math.min(fields().length - 1, state.detail + (backwards ? -1 : 1))); ensureFieldVisible = true; refresh(); });
 						return;
 					}
 					const editor = editing.field.editor!;
 					editing.error = undefined;
 					if (editor.kind === "choice") {
-						if (matchesKey(data, Key.left) || matchesKey(data, Key.up)) editing.choice = (editing.choice - 1 + editor.choices.length) % editor.choices.length;
-						if (matchesKey(data, Key.right) || matchesKey(data, Key.down) || data === " ") editing.choice = (editing.choice + 1) % editor.choices.length;
+						if (key === "left" || key === "up") editing.choice = (editing.choice - 1 + editor.choices.length) % editor.choices.length;
+						if (key === "right" || key === "down" || key === "space") editing.choice = (editing.choice + 1) % editor.choices.length;
 					} else {
-						if (matchesKey(data, Key.ctrl("a"))) { editing.replace = true; refresh(); return; }
-						const printable = /^[^\x00-\x1f\x7f-\x9f]+$/u.test(data) || data.includes("\x1b[200~");
-						if (editing.replace && (printable || matchesKey(data, Key.backspace))) editing.input!.setValue("");
+						if (key === "ctrl+a") { editing.replace = true; refresh(); return; }
+						if (editing.replace && (text || key === "backspace")) editing.input!.clear();
 						editing.replace = false;
-						editing.input!.handleInput(data);
+						editing.input!.handleInput(key, text);
 					}
 					refresh(); return;
 				}
-				if (matchesKey(data, Key.ctrl("c"))) return done(null);
-				if (matchesKey(data, Key.escape)) {
+				if (key === "ctrl+c") return done(null);
+				if (key === "escape") {
 					if (state.focus === "actions") { leaveActions(); return; }
 					if (!options.form && state.focus !== "list") state.focus = "list";
 					else if (state.query) state.query = "";
 					else { done(null); return; }
 					refresh(); return;
 				}
-				if (matchesKey(data, Key.ctrl("k"))) { enterActions(); return; }
-				for (const action of getActions()) if (action.key && matchesKey(data, action.key)) { runAction(action); return; }
-				if (matchesKey(data, Key.tab)) return cycleFocus();
-				if (matchesKey(data, Key.shift("tab"))) return cycleFocus(-1);
-				if (options.onAll && matchesKey(data, Key.ctrl("a"))) { options.onAll(visible()); refresh(); return; }
-				if (matchesKey(data, Key.enter)) {
+				if (key === "ctrl+k") { enterActions(); return; }
+				for (const action of getActions()) if (action.key && key === action.key) { runAction(action); return; }
+				if (key === "tab") return cycleFocus();
+				if (key === "shift+tab") return cycleFocus(-1);
+				if (options.onAll && key === "ctrl+a") { options.onAll(visible()); refresh(); return; }
+				if (key === "enter") {
 					if (state.focus === "actions") runAction(getActions()[state.action]);
 					else if (state.focus === "details") {
 						const field = fields()[state.detail], rendered = renderedFields[state.detail];
@@ -310,15 +306,15 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 					else if (current()) emit("choose");
 					return;
 				}
-				if (matchesKey(data, Key.right) && state.focus === "list") return enterDetails();
-				if (!options.form && matchesKey(data, Key.left) && state.focus === "details") { state.focus = "list"; refresh(); return; }
-				const up = matchesKey(data, Key.up), down = matchesKey(data, Key.down);
-				const pgUp = matchesKey(data, Key.pageUp), pgDown = matchesKey(data, Key.pageDown);
-				const home = matchesKey(data, Key.home), end = matchesKey(data, Key.end);
+				if (key === "right" && state.focus === "list") return enterDetails();
+				if (!options.form && key === "left" && state.focus === "details") { state.focus = "list"; refresh(); return; }
+				const up = key === "up", down = key === "down";
+				const pgUp = key === "pageUp", pgDown = key === "pageDown";
+				const home = key === "home", end = key === "end";
 				if (state.focus === "actions") {
 					const count = getActions().length;
-					if (matchesKey(data, Key.left) || matchesKey(data, Key.right)) {
-						if (count) state.action = (state.action + (matchesKey(data, Key.left) ? -1 : 1) + count) % count;
+					if (key === "left" || key === "right") {
+						if (count) state.action = (state.action + (key === "left" ? -1 : 1) + count) % count;
 						refresh(); return;
 					}
 					if (home || end) { state.action = home ? 0 : Math.max(0, count - 1); refresh(); return; }
@@ -354,13 +350,13 @@ export async function showWorkbench(ctx: CommandContext, options: Options): Prom
 					}
 					refresh(); return;
 				}
-				if (data === " " && options.onToggle && state.focus !== "actions") { const row = current(); if (row) options.onToggle(row); refresh(); return; }
+				if (key === "space" && options.onToggle && state.focus !== "actions") { const row = current(); if (row) options.onToggle(row); refresh(); return; }
 				if (options.form || state.focus !== "list") return;
-				if (matchesKey(data, Key.backspace) || data === "\u007f" || data === "\b") {
+				if (key === "backspace") {
 					state.query = [...state.query].slice(0, -1).join(""); setCurrent(visible()[0]); refresh(); return;
 				}
-				const text = data.replace(/\x1b\[20[01]~/g, "");
-				if (text && /^[^\x00-\x1f\x7f-\x9f]+$/u.test(text)) { state.query += text; setCurrent(visible()[0]); refresh(); }
+
+				if (text) { state.query += text; setCurrent(visible()[0]); refresh(); }
 			},
 		};
 	});

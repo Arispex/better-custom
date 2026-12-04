@@ -1,4 +1,3 @@
-import { Key } from "@mariozechner/pi-tui";
 import {
 	chatModelCandidates, fetchModelMetadata, fetchModelsDevProviders, probeDeveloperRole,
 	type ModelsDevProvider, type MetadataContext,
@@ -91,9 +90,9 @@ async function runProviderWizard(ctx: CommandContext, catalogProvider?: ModelsDe
 		const result = await reviewChanges(ctx, "Add provider · 2/2 Models", items, {
 			state: modelState, applyLabel: "Create provider", subtitle: issue,
 			actions: [
-				{ id: "discover", label: catalogProvider ? "Reload catalog" : "Discover", key: Key.ctrl("r") },
-				{ id: "manual", label: "Add by ID", key: Key.ctrl("n") },
-				{ id: "back", label: "Back", key: Key.ctrl("b") },
+				{ id: "discover", label: catalogProvider ? "Reload catalog" : "Discover", key: "ctrl+r" },
+				{ id: "manual", label: "Add by ID", key: "ctrl+n" },
+				{ id: "back", label: "Back", key: "ctrl+b" },
 			],
 		});
 		if (!result || result.action === "back") { stage = "connection"; continue; }

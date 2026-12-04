@@ -1,4 +1,4 @@
-import * as CodingAgent from "@mariozechner/pi-coding-agent";
+import { getAgentDir } from "@oh-my-pi/pi-coding-agent";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ModelsConfig } from "./types.ts";
@@ -9,12 +9,11 @@ import type { ModelsConfig } from "./types.ts";
 // At load time every provider here is injected into pi with
 // pi.registerProvider(), so it shows up in /model exactly like a native one
 // while the files stay separate.
-export const AGENT_DIR = CodingAgent.getAgentDir();
+export const AGENT_DIR = getAgentDir();
 export const STORE_PATH = join(AGENT_DIR, "custom-providers.json");
 export const STORE_AUTH_PATH = join(AGENT_DIR, "custom-providers-auth.json");
-// pi's own files — read only for the one-time import and never written.
-export const PI_MODELS_PATH = join(AGENT_DIR, "models.json");
-export const PI_AUTH_PATH = join(AGENT_DIR, "auth.json");
+// Old OMP plugin versions wrote to the agent's native models file.
+const NATIVE_MODELS_FILES = ["models.yml", "models.yaml", "models.json"];
 
 // Every custom provider id carries this prefix. It is the visible marker that
 // separates our providers from pi's built-ins in /model and /login, and it
@@ -68,7 +67,7 @@ export function loadAuthFile(): AuthFile {
 
 function saveAuthFile(auth: AuthFile) {
 	mkdirSync(dirname(STORE_AUTH_PATH), { recursive: true });
-	writeFileSync(STORE_AUTH_PATH, `${JSON.stringify(auth, null, 2)}\n`, "utf8");
+	writeFileSync(STORE_AUTH_PATH, `${JSON.stringify(auth, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
 	saveListener?.();
 }
 
@@ -215,99 +214,64 @@ export function saveModelsConfig(config: ModelsConfig) {
 	saveListener?.();
 }
 
-// --- one-time import from pi's models.json -----------------------------------
-// pi's file mixes the user's own declarations with providers this extension
-// wrote before the split, and the two can't be told apart. So the import is
-// explicit: the user picks what to move, and the picked entries are removed
-// from models.json afterwards (their keys move out of pi's auth.json too).
+type LegacyProvider = { id: string; provider: Record<string, unknown>; apiKey: string };
 
-export type LegacyProvider = { id: string; provider: any; apiKey?: string };
-
-export function readLegacyProviders(): LegacyProvider[] {
-	let config: any;
-	try {
-		if (!existsSync(PI_MODELS_PATH)) return [];
-		const raw = readFileSync(PI_MODELS_PATH, "utf8").trim();
-		if (!raw) return [];
-		config = JSON.parse(raw);
-	} catch {
-		return [];
-	}
-	const providers = config?.providers;
-	if (!providers || typeof providers !== "object") return [];
-
-	let auth: AuthFile = {};
-	try {
-		if (existsSync(PI_AUTH_PATH)) auth = JSON.parse(readFileSync(PI_AUTH_PATH, "utf8"));
-	} catch {
-		// Unreadable pi auth — the import simply carries no keys.
-	}
-
-	const out: LegacyProvider[] = [];
-	for (const [id, provider] of Object.entries(providers)) {
-		const entry = auth[id];
-		const apiKey =
-			entry && typeof entry === "object" && entry.type === "api_key" && typeof entry.key === "string"
-				? entry.key
-				: typeof (provider as any)?.apiKey === "string"
-					? (provider as any).apiKey
-					: undefined;
-		out.push({ id, provider, apiKey });
-	}
-	return out.sort((a, b) => a.id.localeCompare(b.id));
+function object(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-// Move the given legacy ids into the store (prefixed) and drop them from
-// models.json. Returns the ids now in the store under their custom. names.
+export function readLegacyProviders(): LegacyProvider[] {
+	const source = NATIVE_MODELS_FILES.map((name) => join(AGENT_DIR, name)).find(existsSync);
+	if (!source) return [];
+	const config: unknown = Bun.YAML.parse(readFileSync(source, "utf8"));
+	if (!object(config) || !object(config.providers)) return [];
+
+	const result: LegacyProvider[] = [];
+	for (const [id, provider] of Object.entries(config.providers)) {
+		if (!object(provider) || typeof provider.baseUrl !== "string" || !provider.baseUrl ||
+			!Array.isArray(provider.models) || !provider.models.length ||
+			ensureCustomId(id) === CUSTOM_PREFIX || id.includes("/")) continue;
+		if (!provider.models.every((model) =>
+			(typeof model === "string" && !!model.trim()) ||
+			(object(model) && typeof model.id === "string" && !!model.id.trim()))) continue;
+		if (typeof provider.api !== "string" &&
+			!provider.models.every((model) => object(model) && typeof model.api === "string")) continue;
+
+		let apiKey: string;
+		if (typeof provider.apiKey === "string" && provider.apiKey) apiKey = provider.apiKey;
+		else if (provider.auth === "none") apiKey = provider.api === "ollama" ? "ollama" : "dummy";
+		else continue;
+		result.push({ id, provider, apiKey });
+	}
+	return result.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+// Leave the original OMP declarations and authentication alone. The imported
+// copy has the extension's own provider ID, store and authentication.
 export function importLegacyProviders(ids: string[]): { imported: string[]; skipped: string[] } {
-	const legacy = readLegacyProviders();
-	const wanted = new Set(ids);
 	const store = loadModelsConfig();
 	store.providers ||= {};
 	const auth = loadAuthFile();
+	const legacy = new Map(readLegacyProviders().map((entry) => [entry.id, entry]));
 	const imported: string[] = [];
 	const skipped: string[] = [];
 
-	for (const entry of legacy) {
-		if (!wanted.has(entry.id)) continue;
-		const newId = ensureCustomId(entry.id);
-		if (store.providers[newId]) {
-			skipped.push(entry.id);
+	for (const id of new Set(ids)) {
+		const entry = legacy.get(id);
+		const newId = ensureCustomId(id);
+		if (!entry || Object.hasOwn(store.providers, newId)) {
+			skipped.push(id);
 			continue;
 		}
-		const provider = JSON.parse(JSON.stringify(entry.provider));
-		delete provider.apiKey;
+		const { apiKey: _inlineKey, ...provider } = entry.provider;
 		store.providers[newId] = provider;
-		if (entry.apiKey && !(newId in auth)) auth[newId] = { type: "api_key", key: entry.apiKey };
+		if (!Object.hasOwn(auth, newId)) auth[newId] = { type: "api_key", key: entry.apiKey };
 		imported.push(newId);
 	}
-	if (imported.length === 0) return { imported, skipped };
+	if (!imported.length) return { imported, skipped };
 
+	// Save credentials before exposing the new declarations to the registry.
 	saveAuthFile(auth);
-	writeFileSync(STORE_PATH, `${JSON.stringify(store, null, 2).trimEnd()}\n`, "utf8");
-
-	// Remove the moved entries from pi's files. Both are the user's files, so
-	// this only ever touches the ids they picked.
-	try {
-		const raw = readFileSync(PI_MODELS_PATH, "utf8");
-		const piConfig = JSON.parse(raw);
-		for (const id of ids) delete piConfig?.providers?.[id];
-		writeFileSync(PI_MODELS_PATH, `${JSON.stringify(piConfig, null, 2).trimEnd()}\n`, "utf8");
-	} catch {
-		// Leave pi's file alone if it can't be read/parsed.
-	}
-	try {
-		if (existsSync(PI_AUTH_PATH)) {
-			const piAuth = JSON.parse(readFileSync(PI_AUTH_PATH, "utf8"));
-			for (const id of ids) {
-				if (piAuth?.[id]?.type === "api_key") delete piAuth[id];
-			}
-			writeFileSync(PI_AUTH_PATH, `${JSON.stringify(piAuth, null, 2).trimEnd()}\n`, "utf8");
-		}
-	} catch {
-		// Same: the import itself already succeeded.
-	}
-
-	saveListener?.();
+	saveModelsConfig(store);
 	return { imported, skipped };
 }

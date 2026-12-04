@@ -1,6 +1,5 @@
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import { Key } from "@mariozechner/pi-tui";
-import { loadModelsConfig, normalizeStoreIds, readLegacyProviders, STORE_PATH } from "./src/config.ts";
+import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { ensureCustomId, loadModelsConfig, normalizeStoreIds, readLegacyProviders, STORE_PATH } from "./src/config.ts";
 import { addProviderFlow } from "./src/flows/add.ts";
 import { editSingleProvider, editProviderConnection, providerConnectionDetails } from "./src/flows/edit.ts";
 import { migrateLegacyFlow } from "./src/flows/migrate.ts";
@@ -21,7 +20,12 @@ export default function customProviderWizard(pi: ExtensionAPI) {
 				let providers: Record<string, any>;
 				try { providers = loadModelsConfig().providers ?? {}; }
 				catch (error) { ctx.ui.notify(`Could not read ${STORE_PATH}: ${String(error)}`, "error"); return; }
-				const legacy = readLegacyProviders();
+				let importable = 0;
+				try {
+					importable = readLegacyProviders().filter(({ id }) => !Object.hasOwn(providers, ensureCustomId(id))).length;
+				} catch {
+					ctx.ui.notify("Could not read the OMP models file for import.", "warning");
+				}
 				const items = Object.keys(providers).sort((a, b) => a.localeCompare(b)).map((id) => {
 					const provider = providers[id];
 					const count = Array.isArray(provider.models) ? provider.models.length : 0;
@@ -52,8 +56,8 @@ export default function customProviderWizard(pi: ExtensionAPI) {
 					},
 					empty: "No providers yet. Ctrl+N or Tab → Add provider to get started.",
 					actions: [
-						{ id: "add", label: "+ Add provider", key: Key.ctrl("n") },
-						...(legacy.length ? [{ id: "migrate", label: `Import legacy (${legacy.length})` }] : []),
+						{ id: "add", label: "+ Add provider", key: "ctrl+n" },
+						...(importable ? [{ id: "migrate", label: `Copy from OMP (${importable})` }] : []),
 					],
 				});
 				if (!choice || choice.action === "close") return;

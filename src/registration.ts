@@ -2,7 +2,7 @@
 // Every provider in custom-providers.json is registered through
 // pi.registerProvider() at load time (and again after any write), so pi lists
 // it in /model like a native provider while the files stay separate.
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { getModelLimits } from "model-probe";
 import { loadModelsConfig, onStoreSaved, storedApiKey } from "./config.ts";
 
@@ -59,7 +59,8 @@ function toProviderConfig(providerId: string, provider: any) {
 	};
 	if (!config.baseUrl) return null;
 	if (typeof provider?.api === "string") config.api = provider.api;
-	if (apiKey) config.apiKey = apiKey;
+	// OMP resolves a bare environment variable name; the plugin stores references as $NAME.
+	if (apiKey) config.apiKey = apiKey.replace(/^\$(?=[A-Za-z_]\w*$)/, "");
 	if (provider?.headers && typeof provider.headers === "object") config.headers = provider.headers;
 	if (provider?.authHeader === true) config.authHeader = true;
 	return config;

@@ -1,5 +1,13 @@
 # better-custom
 
+## OMP 本地兼容版
+
+此目录以 better-custom-provider 2.2.0 为基础，已在 OMP 19.4.3 验证。OMP 中的插件名为 `better-custom-provider-omp`。重启 OMP 后运行 `/custom-provider`。
+
+**Copy from OMP** 可将选中的兼容 provider 从 OMP 的模型配置复制到插件自己的 2.x 存储。原生配置保留，副本使用 `custom.` 开头的 ID。此步骤可按需执行。
+
+下方是上游 Pi 版的说明。
+
 [English](README.md)
 
 在 [pi](https://pi.dev) 里添加、编辑、删除自定义 LLM provider,不用手改配置

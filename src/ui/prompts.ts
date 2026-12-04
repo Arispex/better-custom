@@ -1,4 +1,3 @@
-import { Key } from "@mariozechner/pi-tui";
 import { fetchModelMetadata, getMetadataSourceLabel, type MetadataField, type ModelMetadataOptions } from "model-probe";
 import { describeApiKey, parseApiKeyInput } from "../api-key.ts";
 import { CUSTOM_PREFIX, ensureCustomId, loadModelsConfig } from "../config.ts";
@@ -163,7 +162,7 @@ export async function promptManualModels(
 			refreshFields();
 		},
 		actions: () => [
-			{ id: "add", label: ids.length > 1 ? `Add (${ids.length})` : "Add", key: Key.ctrl("s"), disabled: !ids.length || !!validation() },
+			{ id: "add", label: ids.length > 1 ? `Add (${ids.length})` : "Add", key: "ctrl+s", disabled: !ids.length || !!validation() },
 			{ id: "cancel", label: "Cancel" },
 		],
 	});
@@ -266,7 +265,7 @@ export async function promptProviderConnection(
 				issue = "";
 				update();
 			},
-			actions: () => [{ id: "continue", label: "Next: add models", key: Key.ctrl("s"), disabled: !raw }, { id: "cancel", label: "Cancel" }],
+			actions: () => [{ id: "continue", label: "Next: add models", key: "ctrl+s", disabled: !raw }, { id: "cancel", label: "Cancel" }],
 		});
 		if (!event || event.action === "cancel") return null;
 		try {

@@ -1,4 +1,3 @@
-import { Key } from "@mariozechner/pi-tui";
 import { chatModelCandidates, fetchModelMetadata, probeDeveloperRole } from "model-probe";
 import { apiKeyFromProvider, describeApiKey, parseApiKeyInput, resolveApiKeyForProbe, serializeApiKey } from "../api-key.ts";
 import { ensureCustomId, loadModelsConfig, STORE_PATH, renameProviderApiKey, saveModelsConfig, saveProviderApiKey } from "../config.ts";
@@ -115,13 +114,13 @@ export async function editSingleProvider(ctx: CommandContext, providerId: string
 				row.tag = drafts.has(row.value) ? "*" : undefined;
 			},
 			actions: () => [
-				...(drafts.size ? [{ id: "save", label: "Save", key: Key.ctrl("s"), disabled: !!draftError() }, { id: "discard", label: "Discard" }] : []),
-				{ id: "add", label: "Add", key: Key.ctrl("n") },
-				{ id: "probe", label: "Discover", key: Key.ctrl("r") },
-				{ id: "refresh", label: "Refresh", key: Key.ctrl("u"), disabled: !rows.length },
-				{ id: "override", label: "Overrides", key: Key.ctrl("o"), disabled: !rows.length },
-				{ id: "settings", label: "Settings", key: Key.ctrl("e") },
-				{ id: "remove", label: "Remove", key: Key.ctrl("d"), disabled: !rows.length },
+				...(drafts.size ? [{ id: "save", label: "Save", key: "ctrl+s", disabled: !!draftError() }, { id: "discard", label: "Discard" }] : []),
+				{ id: "add", label: "Add", key: "ctrl+n" },
+				{ id: "probe", label: "Discover", key: "ctrl+r" },
+				{ id: "refresh", label: "Refresh", key: "ctrl+u", disabled: !rows.length },
+				{ id: "override", label: "Overrides", key: "ctrl+o", disabled: !rows.length },
+				{ id: "settings", label: "Settings", key: "ctrl+e" },
+				{ id: "remove", label: "Remove", key: "ctrl+d", disabled: !rows.length },
 			],
 			empty: "No models. Choose Add or Discover.",
 		});
@@ -513,7 +512,7 @@ async function editModelOverride(ctx: CommandContext, model: any) {
 				{ label: "API", value: next.api || "Use provider API", action: "api" },
 				{ label: "Headers", value: next.headers ? Object.keys(next.headers).join(", ") : "None", action: "headers" },
 			] }] }],
-			actions: [{ id: "apply", label: "Use these overrides", key: Key.ctrl("s") }, { id: "cancel", label: "Cancel" }],
+			actions: [{ id: "apply", label: "Use these overrides", key: "ctrl+s" }, { id: "cancel", label: "Cancel" }],
 		});
 		if (!event || event.action === "cancel") return;
 		if (event.action === "apply") {

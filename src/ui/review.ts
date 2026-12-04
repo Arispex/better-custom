@@ -1,4 +1,3 @@
-import { Key } from "@mariozechner/pi-tui";
 import type { CommandContext, ModelProbeInfo, SelectItem } from "../types.ts";
 import { editableMetadata, editedModelOptions, editorDefaults, editMetadataValue, priceValidation, type ModelEdits } from "./metadata.ts";
 import { showWorkbench, workbenchState, type WorkbenchAction, type WorkbenchState } from "./workbench.ts";
@@ -69,7 +68,7 @@ export async function reviewChanges(
 			update(row);
 		},
 		actions: () => [
-			{ id: "apply", label: `${options?.applyLabel ?? "Apply"} (${state.selected.size})`, key: Key.ctrl("s"), disabled: !state.selected.size || !!invalid() },
+			{ id: "apply", label: `${options?.applyLabel ?? "Apply"} (${state.selected.size})`, key: "ctrl+s", disabled: !state.selected.size || !!invalid() },
 			...(options?.actions ?? []),
 		],
 	});

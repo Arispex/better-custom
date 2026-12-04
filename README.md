@@ -1,5 +1,13 @@
 # better-custom
 
+## Local Oh My Pi build
+
+This directory is a local Oh My Pi port of better-custom-provider 2.2.0, tested with OMP 19.4.3. OMP loads it as `better-custom-provider-omp`. Restart OMP and use `/custom-provider`.
+
+**Copy from OMP** copies selected, compatible providers from your agent's native models file into the 2.x store. Their original declarations stay in the native file and their copies use `custom.` IDs. The action is optional.
+
+The documentation below describes the upstream Pi edition.
+
 [中文文档](README.zh-CN.md)
 
 Add, edit and delete custom LLM providers in [pi](https://pi.dev) without

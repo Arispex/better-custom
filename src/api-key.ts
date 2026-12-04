@@ -56,6 +56,7 @@ export function apiKeyFromProvider(providerId: string, provider: any): { mode: A
 	const raw = storedApiKey(providerId, provider) ?? "";
 	if (!raw || raw === "dummy" || raw === "ollama") return { mode: "none" };
 	if (raw.startsWith("!")) return { mode: "shell", value: raw.slice(1) };
-	if (raw.startsWith("$")) return { mode: "env", value: raw.slice(1) };
+	if (/^\$[A-Za-z_]\w*$/.test(raw)) return { mode: "env", value: raw.slice(1) };
+	if (/^[A-Za-z_]\w*$/.test(raw) && process.env[raw]) return { mode: "env", value: raw };
 	return { mode: "literal", value: raw };
 }

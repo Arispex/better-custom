@@ -1,4 +1,3 @@
-import { Key } from "@mariozechner/pi-tui";
 import type { CommandContext, ProbeItem, SelectItem } from "../types.ts";
 import { showWorkbench, workbenchState } from "./workbench.ts";
 
@@ -40,7 +39,7 @@ export async function pickMany(
 				const all = visible.length > 0 && visible.every((row) => selected.has(row.value));
 				for (const row of visible) { if (all) selected.delete(row.value); else selected.add(row.value); }
 			},
-			actions: () => [{ id: "apply", label: `${label} (${selected.size})`, key: Key.ctrl("s"), disabled: selected.size === 0 }],
+			actions: () => [{ id: "apply", label: `${label} (${selected.size})`, key: "ctrl+s", disabled: selected.size === 0 }],
 		});
 		if (!picked) return null;
 		if (selected.size > 0) return items.filter((item) => selected.has(item.value)).map((item) => item.value);

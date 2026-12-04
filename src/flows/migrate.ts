@@ -1,21 +1,25 @@
-// One-time import of providers that still live in pi's models.json. The store
-// is the extension's own now; this moves picked entries (and their keys) over
-// and takes them out of pi's files.
-import { ensureCustomId, importLegacyProviders, readLegacyProviders } from "../config.ts";
+import { ensureCustomId, importLegacyProviders, loadModelsConfig, readLegacyProviders } from "../config.ts";
 import type { CommandContext } from "../types.ts";
 import { pickMany } from "../ui/select.ts";
 import { panelConfirm } from "../ui/panel.ts";
 
 export async function migrateLegacyFlow(ctx: CommandContext): Promise<void> {
-	const legacy = readLegacyProviders();
+	let legacy;
+	try {
+		const providers = loadModelsConfig().providers ?? {};
+		legacy = readLegacyProviders().filter(({ id }) => !Object.hasOwn(providers, ensureCustomId(id)));
+	} catch {
+		ctx.ui.notify("Could not read the OMP models file or the provider store.", "error");
+		return;
+	}
 	if (legacy.length === 0) {
-		ctx.ui.notify("Nothing to import — models.json has no providers.", "info");
+		ctx.ui.notify("No new providers to copy from the OMP models file.", "info");
 		return;
 	}
 
 	const picked = await pickMany(
 		ctx,
-		"Move providers out of models.json",
+		"Copy providers from the OMP models file",
 		legacy.map((entry) => {
 			const models = Array.isArray(entry.provider?.models) ? entry.provider.models.length : 0;
 			const endpoint = typeof entry.provider?.baseUrl === "string" ? entry.provider.baseUrl : "(no baseUrl)";
@@ -30,11 +34,10 @@ export async function migrateLegacyFlow(ctx: CommandContext): Promise<void> {
 
 	const target = (id: string) => ensureCustomId(id);
 	const confirmed = await panelConfirm(ctx,
-		"Move providers?",
-		`Move ${picked.length} provider${picked.length === 1 ? "" : "s"} into this extension's own store:\n` +
+		"Copy providers?",
+		`Copy ${picked.length} provider${picked.length === 1 ? "" : "s"} into this extension's own store:\n` +
 			`${picked.map((id) => `- ${id} → ${target(id)}`).join("\n")}\n\n` +
-			"They are removed from models.json (and their keys from auth.json) afterwards. " +
-			"Your other models.json entries are untouched.",
+			"The original providers in the OMP models file remain available under their current IDs.",
 	);
 	if (!confirmed) return;
 
@@ -50,6 +53,6 @@ export async function migrateLegacyFlow(ctx: CommandContext): Promise<void> {
 		ctx.ui.notify(`Imported ${result.imported.length} provider${result.imported.length === 1 ? "" : "s"}: ${result.imported.join(", ")}`, "info");
 	}
 	if (result.skipped.length > 0) {
-		ctx.ui.notify(`Skipped (already in the store): ${result.skipped.join(", ")}`, "warning");
+		ctx.ui.notify(`Skipped (unavailable or already imported): ${result.skipped.join(", ")}`, "warning");
 	}
 }
